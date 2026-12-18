@@ -41,21 +41,45 @@ loadarch () {
 		export ndk_triple=x86_64-linux-android
 		cc_triple=$ndk_triple$apilvl
 		prefix_name=x86_64
+	elif [ "$1" == "win64" ]; then
+		export ndk_suffix=-win64
+		export ndk_triple=x86_64-w64-mingw32
+		cc_triple=$ndk_triple
+		prefix_name=win64
+		clang=0
+	elif [ "$1" == "linux64" ]; then
+		export ndk_suffix=-linux64
+		export ndk_triple=x86_64-pc-linux-gnu
+		cc_triple=$ndk_triple
+		prefix_name=linux64
+		clang=0
 	else
 		echo "Invalid architecture" >&2
 		exit 1
 	fi
 	export prefix_dir="$PWD/prefix/$prefix_name"
-	if [ $clang -eq 1 ]; then
+	export LDFLAGS="-Wl,-O1,--icf=safe -Wl,-z,max-page-size=16384"
+	export AR=llvm-ar
+	export RANLIB=llvm-ranlib
+	if [ "$prefix_name" == "win64" ]; then
+		export CC=x86_64-w64-mingw32-gcc
+		export CXX=x86_64-w64-mingw32-g++
+		export AR=x86_64-w64-mingw32-ar
+		export RANLIB=x86_64-w64-mingw32-ranlib
+		export LDFLAGS=""
+	elif [ "$prefix_name" == "linux64" ]; then
+		export CC=gcc
+		export CXX=g++
+		export AR=ar
+		export RANLIB=ranlib
+		export LDFLAGS=""
+	elif [ $clang -eq 1 ]; then
 		export CC=$cc_triple-clang
 		export CXX=$cc_triple-clang++
 	else
 		export CC=$cc_triple-gcc
 		export CXX=$cc_triple-g++
 	fi
-	export LDFLAGS="-Wl,-O1,--icf=safe -Wl,-z,max-page-size=16384"
-	export AR=llvm-ar
-	export RANLIB=llvm-ranlib
 }
 
 setup_prefix () {
@@ -68,6 +92,20 @@ setup_prefix () {
 
 	local cpu_family=${ndk_triple%%-*}
 	[ "$cpu_family" == "i686" ] && cpu_family=x86
+	local cross_system=android
+	local cross_suffix=llvm-
+	local win_tools_lines=
+	if [ "$prefix_name" == "win64" ]; then
+		cross_system=windows
+		cross_suffix=x86_64-w64-mingw32-
+		cpu_family=x86_64
+		win_tools_lines="windres = 'x86_64-w64-mingw32-windres'
+dlltool = 'x86_64-w64-mingw32-dlltool'"
+	elif [ "$prefix_name" == "linux64" ]; then
+		cross_system=linux
+		cross_suffix=
+		cpu_family=x86_64
+	fi
 
 	if ! command -v pkg-config >/dev/null; then
 		echo "pkg-config not provided!"
@@ -85,13 +123,14 @@ prefix = '/usr/local'
 [binaries]
 c = '$CC'
 cpp = '$CXX'
-ar = 'llvm-ar'
-nm = 'llvm-nm'
-strip = 'llvm-strip'
+ar = '${cross_suffix}ar'
+nm = '${cross_suffix}nm'
+strip = '${cross_suffix}strip'
 pkgconfig = 'pkg-config'
 pkg-config = 'pkg-config'
+${win_tools_lines}
 [host_machine]
-system = 'android'
+system = '$cross_system'
 cpu_family = '$cpu_family'
 cpu = '${CC%%-*}'
 endian = 'little'
@@ -137,7 +176,7 @@ usage () {
 		"-n             Do not build dependencies" \
 		"--clean        Clean build dirs before compiling" \
 		"--gcc          Use gcc compiler (unsupported!)" \
-		"--arch <arch>  Build for specified architecture (default: $arch; supported: armv7l, arm64, x86, x86_64)"
+		"--arch <arch>  Build for specified architecture (default: $arch; supported: armv7l, arm64, x86, x86_64, win64, linux64)"
 	exit 0
 }
 

@@ -16,12 +16,16 @@ fi
 mkdir -p "$build"
 cd "$build"
 
+fonts_args=()
+if [[ "$ndk_triple" == *"android"* ]]; then
+	fonts_args=(--with-default-fonts=/system/fonts,/product/fonts --with-add-fonts=no)
+fi
+
 ../configure \
 	--host="$ndk_triple" \
 	--enable-static --disable-shared --with-pic \
 	--enable-libxml2 --disable-docs --disable-nls --disable-cache-build \
-	--with-default-fonts=/system/fonts,/product/fonts \
-	--with-add-fonts=no
+	"${fonts_args[@]}"
 
 make -j$cores
 make DESTDIR="$prefix_dir" install

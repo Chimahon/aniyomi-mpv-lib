@@ -18,5 +18,9 @@ else
 	./scripts/config.py set MBEDTLS_AESNI_C
 fi
 
+if [[ "$ndk_triple" == *"mingw"* ]]; then
+	# mingw programs link against Winsock + BCryptGenRandom.
+	export LDFLAGS="$LDFLAGS -lws2_32 -lbcrypt"
+fi
 make -j$cores no_test
 make DESTDIR="$prefix_dir" install

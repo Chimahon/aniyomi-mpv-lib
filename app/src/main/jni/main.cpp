@@ -11,9 +11,11 @@
 
 #include <pthread.h>
 
+#ifndef MPV_DESKTOP
 extern "C" {
     #include <libavcodec/jni.h>
 }
+#endif
 
 #include "log.h"
 #include "jni_utils.h"
@@ -91,8 +93,11 @@ static int filter_subtitle_text(void *, const uint32_t *input, int length, uint3
 static void prepare_environment(JNIEnv *env, jobject appctx) {
     setlocale(LC_NUMERIC, "C");
 
-    if (!env->GetJavaVM(&g_vm) && g_vm)
+    if (!env->GetJavaVM(&g_vm) && g_vm) {
+#ifndef MPV_DESKTOP
         av_jni_set_java_vm(g_vm, NULL);
+#endif
+    }
     init_methods_cache(env);
 }
 
@@ -110,7 +115,9 @@ jni_func(void, create, jobject appctx, jstring log_lvl) {
         return;
     }
 
+#ifndef MPV_NO_SUBTITLE_FILTER
     mpv_set_subtitle_text_filter(g_mpv, filter_subtitle_text, nullptr);
+#endif
 
     const char *log_lvl_string = env->GetStringUTFChars(log_lvl, 0);
     mpv_request_log_messages(g_mpv, log_lvl_string);

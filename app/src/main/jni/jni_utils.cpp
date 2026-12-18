@@ -8,7 +8,11 @@ bool acquire_jni_env(JavaVM *vm, JNIEnv **env)
 {
     int ret = vm->GetEnv((void**) env, JNI_VERSION_1_6);
     if (ret == JNI_EDETACHED)
+#ifdef MPV_DESKTOP
+        return vm->AttachCurrentThread(reinterpret_cast<void**>(env), NULL) == 0;
+#else
         return vm->AttachCurrentThread(env, NULL) == 0;
+#endif
     else
         return ret == JNI_OK;
 }

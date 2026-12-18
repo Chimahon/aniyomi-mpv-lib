@@ -1,3 +1,14 @@
+#if defined(MPV_DESKTOP_THUMBNAIL_STUB)
+#include <jni.h>
+#include "jni_utils.h"
+extern "C" {
+    jni_func(jobject, grabThumbnail, jint dimension);
+};
+jni_func(jobject, grabThumbnail, jint dimension) {
+    (void) dimension;
+    return nullptr; // desktop stub: swscale/android-bitmap path not ported yet
+}
+#else
 #include <stdlib.h>
 #include <string>
 
@@ -127,3 +138,4 @@ jni_func(jobject, grabThumbnail, jint dimension) {
 
     return bitmap;
 }
+#endif
