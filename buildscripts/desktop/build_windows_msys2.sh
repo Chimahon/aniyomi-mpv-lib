@@ -175,8 +175,15 @@ g++ -shared -O2 -std=c++20 \
   -o pkg/player.dll
 cp "$DLL" pkg/mpv.dll
 cp /ucrt64/bin/libwinpthread-1.dll pkg/
+for rt_dll in libgcc_s_seh-1.dll libstdc++-6.dll; do
+  if objdump -p pkg/mpv.dll | grep -qi "$rt_dll"; then
+    cp "/ucrt64/bin/$rt_dll" pkg/
+  fi
+done
 strip --strip-unneeded pkg/mpv.dll pkg/player.dll
 cp LICENSE pkg/
+echo "=== mpv.dll imports ==="
+objdump -p pkg/mpv.dll | grep "DLL Name"
 echo "=== player.dll imports ==="
 objdump -p pkg/player.dll | grep "DLL Name"
 echo "=== package sizes ==="

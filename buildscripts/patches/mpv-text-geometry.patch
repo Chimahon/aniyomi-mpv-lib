@@ -115,7 +115,7 @@
 +        bstr_xappend(NULL, &text, (bstr) {utf8, n});
 +    }
 +    offsets[src->text_length] = offset;
-+    event.text = talloc_strndup(geometry, text.start ? text.start : "", text.len);
++    event.text = talloc_strndup(geometry, text.start ? (const char *)text.start : "", text.len);
 +    event.spans = talloc_array(geometry, struct sub_text_span, src->span_count);
 +    for (int i = 0; i < src->span_count; i++) {
 +        const ASS_TextGeometrySpan *span = &src->spans[i];
