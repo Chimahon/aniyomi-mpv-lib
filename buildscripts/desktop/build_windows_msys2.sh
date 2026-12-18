@@ -175,10 +175,20 @@ g++ -shared -O2 -std=c++20 \
   -o pkg/player.dll
 cp "$DLL" pkg/mpv.dll
 cp /ucrt64/bin/libwinpthread-1.dll pkg/
-for rt_dll in libgcc_s_seh-1.dll libstdc++-6.dll; do
-  if objdump -p pkg/mpv.dll | grep -qi "$rt_dll"; then
-    cp "/ucrt64/bin/$rt_dll" pkg/
-  fi
+# Recursively bundle any non-system MSYS2 UCRT64 DLL imported by mpv.dll / player.dll
+# (e.g. libbz2-1.dll, libiconv-2.dll, liblzma-5.dll, libz-1.dll, libstdc++-6.dll, libgcc_s_seh-1.dll).
+changed=1
+while [ "$changed" -eq 1 ]; do
+  changed=0
+  for bin in pkg/*.dll; do
+    for dep in $(objdump -p "$bin" | awk '/DLL Name:/{print $3}'); do
+      if [ ! -f "pkg/$dep" ] && [ -f "/ucrt64/bin/$dep" ]; then
+        echo "bundling runtime DLL: $dep (needed by $(basename "$bin"))"
+        cp "/ucrt64/bin/$dep" pkg/
+        changed=1
+      fi
+    done
+  done
 done
 strip --strip-unneeded pkg/mpv.dll pkg/player.dll
 cp LICENSE pkg/
