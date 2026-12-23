@@ -65,10 +65,10 @@ cd "$DEPS/ffmpeg"
   --enable-static --disable-shared --enable-gpl --enable-version3 \
   --disable-debug --disable-vulkan --disable-devices \
   --disable-stripping --disable-doc --disable-programs \
-  --enable-mbedtls --enable-libdav1d --enable-libxml2 \
+  --enable-schannel --enable-libdav1d --enable-libxml2 \
   --pkg-config=pkg-config \
   --extra-cflags="-I$PREFIX/include" --extra-ldflags="-L$PREFIX/lib" \
-  --extra-libs="-lws2_32 -lbcrypt"
+  --extra-libs="-lws2_32 -lbcrypt -lsecur32 -lcrypt32"
 make -j$cores
 make install
 
