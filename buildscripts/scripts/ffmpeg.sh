@@ -53,7 +53,7 @@ args=(
 	--extra-cflags="-I$prefix_dir/include $cpuflags" --extra-ldflags="$extra_ldflags" --extra-libs="$extra_libs"
 
 	--disable-vulkan
-	--disable-{stripping,doc,programs}
+	--disable-{stripping,doc}
 	# to keep the build lean we disable some features quite aggressively:
 	# - devices: no practical use on Android (or desktop v1)
 	--disable-devices
@@ -61,15 +61,30 @@ args=(
 
 if [ "$target_os" == "android" ]; then
 	args+=(
+		--disable-programs
 		--enable-cross-compile
 		--cross-prefix=$cross_prefix --cc=$CC --pkg-config=pkg-config --nm=$nm_bin
 		--enable-{jni,mediacodec,mbedtls,libdav1d,libxml2} --disable-static --enable-shared --enable-{gpl,version3}
 	)
+elif [ "$target_os" == "linux" ]; then
+	if [ -f /usr/lib/x86_64-linux-gnu/pkgconfig/SvtAv1Enc.pc ]; then
+		mkdir -p "$prefix_dir/include" "$prefix_dir/lib/pkgconfig"
+		ln -sfn /usr/include/svt-av1 "$prefix_dir/include/svt-av1"
+		cp -a /usr/lib/x86_64-linux-gnu/libSvtAv1Enc.so* "$prefix_dir/lib/"
+		sed -e 's|^prefix=.*|prefix=/|' -e 's|^includedir=.*|includedir=/include|' -e 's|^libdir=.*|libdir=/lib|' \
+			/usr/lib/x86_64-linux-gnu/pkgconfig/SvtAv1Enc.pc > "$prefix_dir/lib/pkgconfig/SvtAv1Enc.pc"
+	fi
+	args+=(
+		--enable-ffmpeg --enable-ffprobe --disable-ffplay
+		--enable-{mbedtls,libdav1d,libxml2,libsvtav1} --disable-static --enable-shared --enable-{gpl,version3} --disable-debug
+	)
+	export PKG_CONFIG_PATH="$prefix_dir/lib/pkgconfig"
+	export PKG_CONFIG_LIBDIR="$prefix_dir/lib/pkgconfig"
 else
 	if [ -n "$cross_prefix" ]; then
 		args+=(--enable-cross-compile --cross-prefix=$cross_prefix --cc=$CC --pkg-config=pkg-config --nm=$nm_bin)
 	fi
-	args+=(--enable-{mbedtls,libdav1d,libxml2} --enable-static --disable-shared --enable-{gpl,version3} --disable-debug)
+	args+=(--disable-programs --enable-{mbedtls,libdav1d,libxml2} --enable-static --disable-shared --enable-{gpl,version3} --disable-debug)
 	# Desktop prefix lives outside the sysroot; point configure's pkg-config
 	# at it explicitly (the Android crossfile does this via meson).
 	export PKG_CONFIG_PATH="$prefix_dir/lib/pkgconfig"

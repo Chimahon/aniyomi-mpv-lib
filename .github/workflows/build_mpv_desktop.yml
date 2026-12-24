@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config wget xz-utils zip nasm gperf \
-            python3
+            python3 libsvtav1enc-dev patchelf
           sudo pip3 install --break-system-packages meson
 
       - name: Download dependency sources
@@ -65,10 +65,25 @@ jobs:
             -I"$PREFIX/include" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
             -L"$PREFIX/lib" -lmpv -Wl,-rpath,'$ORIGIN' \
             -o pkg/libplayer.so
-          # libplayer.so NEEDED is libmpv.so.2 (SONAME); ship that single
-          # stripped copy. The un-stripped meson output is ~140 MB debug.
+          # Ship libmpv.so.2, shared FFmpeg libs (by SONAME), libSvtAv1Enc, and ffmpeg/ffprobe
+          # with RPATH=$ORIGIN so everything resolves inside native/ with zero duplicate FFmpeg.
           cp -L "$PREFIX/lib/libmpv.so.2" pkg/libmpv.so.2
-          strip --strip-unneeded pkg/libmpv.so.2 pkg/libplayer.so || true
+          for lib in "$PREFIX"/lib/libav*.so.* "$PREFIX"/lib/libsw*.so.*; do
+            [ -f "$lib" ] || continue
+            soname="$(readelf -d "$lib" | awk '/SONAME/{gsub(/[\[\]]/,"",$5); print $5}')"
+            [ -n "$soname" ] && [ ! -f "pkg/$soname" ] && cp -L "$lib" "pkg/$soname"
+          done
+          for svt in /usr/lib/x86_64-linux-gnu/libSvtAv1Enc.so.*; do
+            [ -f "$svt" ] || continue
+            soname="$(readelf -d "$svt" | awk '/SONAME/{gsub(/[\[\]]/,"",$5); print $5}')"
+            [ -n "$soname" ] && [ ! -f "pkg/$soname" ] && cp -L "$svt" "pkg/$soname"
+          done
+          cp "$PREFIX/bin/ffmpeg" "$PREFIX/bin/ffprobe" pkg/
+          for bin in pkg/*.so* pkg/ffmpeg pkg/ffprobe; do
+            patchelf --set-rpath '$ORIGIN' "$bin"
+          done
+          strip --strip-unneeded pkg/*.so* || true
+          strip pkg/ffmpeg pkg/ffprobe || true
           echo "=== player NEEDED ==="
           readelf -d pkg/libplayer.so | grep -E 'NEEDED|RPATH|RUNPATH' || true
           cp LICENSE pkg/ 2>/dev/null || true
@@ -111,6 +126,7 @@ jobs:
             mingw-w64-ucrt-x86_64-meson
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-svt-av1
 
       - name: Build patched mpv + JNI glue (native MSYS2 UCRT64)
         shell: msys2 {0}

@@ -1,9 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-# Native Windows (MSYS2 UCRT64) build of the desktop MPV natives:
-#   mpv.dll    - fork-patched mpv built with a trimmed static ffmpeg
-#   player.dll - this repo's JNI glue (-DMPV_DESKTOP, thumbnail path still stubbed)
-# plus libwinpthread-1.dll, packed as mpv-desktop-windows-x86_64.zip.
+# Native Windows (MSYS2 UCRT64) build of the desktop MPV + FFmpeg natives:
+#   mpv.dll      - fork-patched mpv linked against shared FFmpeg DLLs
+#   player.dll   - this repo's JNI glue (-DMPV_DESKTOP, thumbnail path still stubbed)
+#   ffmpeg.exe / ffprobe.exe + shared av*/sw* DLLs (incl. libsvtav1)
+# plus runtime DLLs, packed as mpv-desktop-windows-x86_64.zip.
 #
 # All dependency sources come from include/download-deps.sh (same pins and
 # patches as the Android/Linux builds). Unlike the Android cross scripts this
@@ -26,7 +27,31 @@ sed -i 's/\r$//' "$BUILDSCRIPTS"/patches/*.patch
 cd "$BUILDSCRIPTS"
 WGET=wget bash ./include/download-deps.sh
 
-mkdir -p "$PREFIX"
+mkdir -p "$PREFIX/bin" "$PREFIX/include" "$PREFIX/lib/pkgconfig"
+SVT_PC="$(find /ucrt64/lib/pkgconfig /ucrt64/share/pkgconfig -maxdepth 1 -iname 'svtav1enc.pc' 2>/dev/null | head -1 || true)"
+if [ -n "$SVT_PC" ]; then
+  UCRT64_WIN="$(cygpath -m /ucrt64)"
+  sed -e "s|^prefix=.*|prefix=$UCRT64_WIN|" \
+      -e "s|^includedir=.*|includedir=$UCRT64_WIN/include|" \
+      -e "s|^libdir=.*|libdir=$UCRT64_WIN/lib|" \
+      "$SVT_PC" > "$PREFIX/lib/pkgconfig/SvtAv1Enc.pc"
+  # Windows pkgconf relocates ${prefix} to the directory containing the .pc file
+  # (--define-prefix is on by default), so this .pc under "$PREFIX" resolves to
+  # "$PREFIX/include" + "$PREFIX/lib" instead of /ucrt64. Mirror the MSYS2
+  # headers/import libraries into our prefix so those relocated paths exist.
+  if [ -d /ucrt64/include/svt-av1 ] && [ -f /ucrt64/lib/libSvtAv1Enc.dll.a ]; then
+    rm -rf "$PREFIX/include/svt-av1"
+    cp -r /ucrt64/include/svt-av1 "$PREFIX/include/"
+    cp -f /ucrt64/lib/libSvtAv1Enc.dll.a "$PREFIX/lib/"
+    cp -f /ucrt64/lib/libSvtAv1Enc.a "$PREFIX/lib/" 2>/dev/null || true
+  else
+    echo "ERROR: svt-av1 headers/import lib missing under /ucrt64"
+    exit 1
+  fi
+else
+  echo "ERROR: SvtAv1Enc.pc not found under /ucrt64 (install mingw-w64-ucrt-x86_64-svt-av1)"
+  exit 1
+fi
 
 export PATH="$PREFIX/bin:$PATH"
 # pkgconf is a native Windows binary: give it a Windows-style path.
@@ -61,14 +86,25 @@ ninja -C _build install
 
 echo "=== ffmpeg ==="
 cd "$DEPS/ffmpeg"
-./configure --prefix="$PREFIX" --target-os=mingw32 --arch=x86_64 \
-  --enable-static --disable-shared --enable-gpl --enable-version3 \
+echo "--- SvtAv1Enc diagnostics ---"
+ls /ucrt64/lib/pkgconfig | grep -i svt || echo "no svt .pc in /ucrt64/lib/pkgconfig"
+ls /ucrt64/lib | grep -i svt || echo "no svt libs in /ucrt64/lib"
+cat "$PREFIX/lib/pkgconfig/SvtAv1Enc.pc" || true
+pkg-config --exists --print-errors "SvtAv1Enc >= 0.9.0" && echo "pkg-config OK" || echo "pkg-config FAILED"
+pkg-config --cflags --libs SvtAv1Enc || true
+if ! ./configure --prefix="$PREFIX" --target-os=mingw32 --arch=x86_64 \
+  --enable-shared --disable-static --enable-gpl --enable-version3 \
   --disable-debug --disable-vulkan --disable-devices \
-  --disable-stripping --disable-doc --disable-programs \
-  --enable-schannel --enable-libdav1d --enable-libxml2 \
+  --disable-stripping --disable-doc \
+  --enable-ffmpeg --enable-ffprobe --disable-ffplay \
+  --enable-schannel --enable-libdav1d --enable-libxml2 --enable-libsvtav1 \
   --pkg-config=pkg-config \
   --extra-cflags="-I$PREFIX/include" --extra-ldflags="-L$PREFIX/lib" \
-  --extra-libs="-lws2_32 -lbcrypt -lsecur32 -lcrypt32"
+  --extra-libs="-lws2_32 -lbcrypt -lsecur32 -lcrypt32 -lpthread"; then
+  echo "=== ffmpeg configure failed: tail of ffbuild/config.log ==="
+  tail -n 80 ffbuild/config.log || true
+  exit 1
+fi
 make -j$cores
 make install
 
@@ -144,10 +180,16 @@ meson setup _build --prefix="$PREFIX" --default-library=static \
   -Dvulkan=disabled -Ddemos=false
 ninja -C _build -j$cores
 ninja -C _build install
+# mpv links libplacebo's static archive with the C linker; expose the C++
+# runtime as a normal pkg-config link dependency instead of a private one.
+sed -i '/^Libs:/ s|$| -lstdc++|' "$PREFIX/lib/pkgconfig/libplacebo.pc"
 
 echo "=== mpv ==="
 cd "$DEPS/mpv"
 rm -rf _build
+# Static fontconfig needs libxml2, which pkg-config lists as a private
+# dependency; shared ffmpeg no longer pulls it onto the link line for us.
+export LDFLAGS="${LDFLAGS:-} $(pkg-config --libs libxml-2.0)"
 # d3d-hwaccel is disabled: there is no shaderc/spirv-cross here, so mpv's
 # d3d11 vo is off and its vf_d3d11vpp would reference helpers that are only
 # built for that vo. The GPU output still goes through libplacebo.
@@ -174,13 +216,15 @@ g++ -shared -O2 -std=c++20 \
   libmpv-as-mpv.a -static-libgcc -static-libstdc++ \
   -o pkg/player.dll
 cp "$DLL" pkg/mpv.dll
+cp "$PREFIX"/bin/av*.dll "$PREFIX"/bin/sw*.dll pkg/
+cp "$PREFIX/bin/ffmpeg.exe" "$PREFIX/bin/ffprobe.exe" pkg/
 cp /ucrt64/bin/libwinpthread-1.dll pkg/
-# Recursively bundle any non-system MSYS2 UCRT64 DLL imported by mpv.dll / player.dll
-# (e.g. libbz2-1.dll, libiconv-2.dll, liblzma-5.dll, libz-1.dll, libstdc++-6.dll, libgcc_s_seh-1.dll).
+# Recursively bundle any non-system MSYS2 UCRT64 DLL imported by pkg/*.dll or pkg/*.exe
+# (e.g. libSvtAv1Enc.dll, libbz2-1.dll, libiconv-2.dll, liblzma-5.dll, libz-1.dll, libstdc++-6.dll, libgcc_s_seh-1.dll).
 changed=1
 while [ "$changed" -eq 1 ]; do
   changed=0
-  for bin in pkg/*.dll; do
+  for bin in pkg/*.dll pkg/*.exe; do
     for dep in $(objdump -p "$bin" | awk '/DLL Name:/{print $3}'); do
       if [ ! -f "pkg/$dep" ] && [ -f "/ucrt64/bin/$dep" ]; then
         echo "bundling runtime DLL: $dep (needed by $(basename "$bin"))"
@@ -190,7 +234,8 @@ while [ "$changed" -eq 1 ]; do
     done
   done
 done
-strip --strip-unneeded pkg/mpv.dll pkg/player.dll
+strip --strip-unneeded pkg/mpv.dll pkg/player.dll pkg/av*.dll pkg/sw*.dll
+strip pkg/ffmpeg.exe pkg/ffprobe.exe
 cp LICENSE pkg/
 echo "=== mpv.dll imports ==="
 objdump -p pkg/mpv.dll | grep "DLL Name"
