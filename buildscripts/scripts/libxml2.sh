@@ -15,9 +15,14 @@ fi
 
 $0 clean # separate building not supported, always clean
 
+args=()
+# Newer distributions no longer have libxml2.so.2.
+[[ "$ndk_triple" == *"pc-linux-gnu"* ]] && args+=(--disable-shared --with-pic --without-zlib --without-lzma)
+
 ./configure \
 	--host=$ndk_triple \
 	--without-python \
-	--without-iconv
+	--without-iconv \
+	"${args[@]}"
 make -j$cores
 make DESTDIR="$prefix_dir" install

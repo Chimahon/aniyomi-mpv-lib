@@ -1,0 +1,34 @@
+diff --git a/video/out/x11_common.c b/video/out/x11_common.c
+index f113192..d0b9abf 100644
+--- a/video/out/x11_common.c
++++ b/video/out/x11_common.c
+@@ -696,7 +696,7 @@ bool vo_x11_init(struct vo *vo)
+     vo->x11 = x11;
+ 
+     x11_error_output = x11->log;
+-    XSetErrorHandler(x11_errorhandler);
++    x11->old_error_handler = XSetErrorHandler(x11_errorhandler);
+     x11->present = mp_present_initialize(x11, x11->opts, VO_MAX_SWAPCHAIN_DEPTH);
+ 
+     dispName = XDisplayName(NULL);
+@@ -913,7 +913,7 @@ void vo_x11_uninit(struct vo *vo)
+     if (x11->xim)
+         XCloseIM(x11->xim);
+     if (x11->display) {
+-        XSetErrorHandler(NULL);
++        XSetErrorHandler(x11->old_error_handler);
+         x11_error_output = NULL;
+         XCloseDisplay(x11->display);
+     }
+diff --git a/video/out/x11_common.h b/video/out/x11_common.h
+index e3375de..b16e704 100644
+--- a/video/out/x11_common.h
++++ b/video/out/x11_common.h
+@@ -52,6 +52,7 @@ struct vo_x11_state {
+     struct m_config_cache *opts_cache;
+     struct mp_vo_opts *opts;
+     Display *display;
++    XErrorHandler old_error_handler;
+     int event_fd;
+     int wakeup_pipe[2];
+     Window window;
