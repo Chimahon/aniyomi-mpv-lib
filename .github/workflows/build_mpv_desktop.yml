@@ -41,7 +41,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config wget xz-utils zip nasm gperf \
-            python3 libsvtav1enc-dev patchelf
+            python3 libsvtav1enc-dev patchelf \
+            libx11-dev libxext-dev libxss-dev libxpresent-dev libxrandr-dev \
+            libegl-dev libgl-dev libasound2-dev libpulse-dev
           sudo pip3 install --break-system-packages meson
 
       - name: Download dependency sources
@@ -65,7 +67,8 @@ jobs:
             -I"$PREFIX/include" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
             -L"$PREFIX/lib" -lmpv -Wl,-rpath,'$ORIGIN' \
             -o pkg/libplayer.so
-          # Ship libmpv.so.2, shared FFmpeg libs (by SONAME), libSvtAv1Enc, and ffmpeg/ffprobe
+          # Ship libmpv.so.2, shared FFmpeg libs (by SONAME), libSvtAv1Enc, the X11 libraries
+          # that aren't installed everywhere, and ffmpeg/ffprobe
           # with RPATH=$ORIGIN so everything resolves inside native/ with zero duplicate FFmpeg.
           cp -L "$PREFIX/lib/libmpv.so.2" pkg/libmpv.so.2
           for lib in "$PREFIX"/lib/libav*.so.* "$PREFIX"/lib/libsw*.so.*; do
@@ -73,10 +76,10 @@ jobs:
             soname="$(readelf -d "$lib" | awk '/SONAME/{gsub(/[\[\]]/,"",$5); print $5}')"
             [ -n "$soname" ] && [ ! -f "pkg/$soname" ] && cp -L "$lib" "pkg/$soname"
           done
-          for svt in /usr/lib/x86_64-linux-gnu/libSvtAv1Enc.so.*; do
-            [ -f "$svt" ] || continue
-            soname="$(readelf -d "$svt" | awk '/SONAME/{gsub(/[\[\]]/,"",$5); print $5}')"
-            [ -n "$soname" ] && [ ! -f "pkg/$soname" ] && cp -L "$svt" "pkg/$soname"
+          for lib in /usr/lib/x86_64-linux-gnu/lib{SvtAv1Enc,Xss,Xpresent}.so.*; do
+            [ -f "$lib" ] || continue
+            soname="$(readelf -d "$lib" | awk '/SONAME/{gsub(/[\[\]]/,"",$5); print $5}')"
+            [ -n "$soname" ] && [ ! -f "pkg/$soname" ] && cp -L "$lib" "pkg/$soname"
           done
           cp "$PREFIX/bin/ffmpeg" "$PREFIX/bin/ffprobe" pkg/
           for bin in pkg/*.so* pkg/ffmpeg pkg/ffprobe; do

@@ -93,8 +93,9 @@ if [ ! -d mpv ]; then
 	cd ..
 fi
 
-for library in libass mpv; do
-	patch_file="$(realpath ../patches/$library-text-geometry.patch)"
+for patch_file in "$PWD"/../patches/*.patch; do
+	library="$(basename "$patch_file")"
+	library="${library%%-*}"
 	if git -C "$library" apply --reverse --check "$patch_file" 2>/dev/null; then
 		continue
 	fi
